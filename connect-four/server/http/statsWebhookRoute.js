@@ -1,12 +1,3 @@
-/**
- * POST /webhooks/stats — receives webhooks from the partner stats API.
- *
- *   401  missing / invalid signature or too old timestamp
- *   400  body is not JSON or the event has an invalid shape
- *   200  { status: "accepted" | "ignored" | "duplicate" }
- *
- * The raw body is needed for the HMAC check, so this route parses JSON itself.
- */
 import express from 'express';
 import { verifyWebhookSignature, SIGNATURE_HEADER, TIMESTAMP_HEADER } from '../partner/webhookSignature.js';
 import { InvalidEventError } from '../partner/partnerEventHandler.js';
@@ -15,7 +6,6 @@ const REMEMBERED_EVENT_IDS = 1000;
 
 export function createStatsWebhookRouter({ secret, eventHandler, now = Date.now, logger = console }) {
   const router = express.Router();
-  /** Recently processed eventIds: the partner may deliver one event more than once (retries). */
   const processedEventIds = new Set();
 
   router.post('/webhooks/stats', express.raw({ type: () => true, limit: '64kb' }), (request, response) => {
@@ -60,7 +50,7 @@ export function createStatsWebhookRouter({ secret, eventHandler, now = Date.now,
 
     processedEventIds.add(event.eventId);
     if (processedEventIds.size > REMEMBERED_EVENT_IDS) {
-      processedEventIds.delete(processedEventIds.values().next().value); // forget the oldest
+      processedEventIds.delete(processedEventIds.values().next().value);
     }
     return response.status(200).json({ status, eventId: event.eventId });
   });

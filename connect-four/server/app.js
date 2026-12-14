@@ -1,15 +1,3 @@
-/**
- * Creates the whole game server and connects its parts together:
- *
- *   HTTP (Express)  /             frontend (public/)
- *                   /shared/...   code shared with the browser
- *                   /docs/...     interface documentation
- *                   /api/status   health + partner/outbox status
- *                   /webhooks/stats  webhooks from the partner stats API
- *   WebSocket       /ws           the game protocol (docs/messages.md)
- *
- * Nothing starts until start() is called, so tests can create several servers on random ports.
- */
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
@@ -32,18 +20,10 @@ import { JsonFileStore, MemoryStore } from './storage/jsonFileStore.js';
 const CLEANUP_INTERVAL_MS = 60_000;
 const WEBHOOK_SUBSCRIBE_RETRY_MS = 30_000;
 
-/**
- * @param {object} config  from loadConfig()
- * @param {object} [options]
- * @param {object} [options.logger]       console-like { info, warn, error }
- * @param {boolean} [options.persist]     false = keep outbox and rating cache only in memory (tests)
- * @param {object} [options.timing]       override ProtocolTiming values (tests)
- */
 export function createGameServer(config, { logger = console, persist = true, timing = {} } = {}) {
   const protocolTiming = { ...ProtocolTiming, ...timing };
   const createStore = (fileName) => (persist ? new JsonFileStore(path.join(config.dataDirectory, fileName)) : new MemoryStore());
 
-  // ----- parts ---------------------------------------------------------------
   const registry = new PlayerRegistry({ defaultRating: config.defaultRating, offlinePlayerTtlMs: config.offlinePlayerTtlMs });
   const messenger = new Messenger();
 
@@ -85,7 +65,6 @@ export function createGameServer(config, { logger = console, persist = true, tim
   const connectionHandler = new ConnectionHandler({ registry, messenger, matchmaking, matchManager, ratingService, logger });
   const partnerEventHandler = new PartnerEventHandler({ registry, messenger, ratingService, logger });
 
-  /** After the partner accepted a result: new ratings from its answer, or ask for them again. */
   async function updateRatingsAfterMatch(matchResult, answer) {
     for (const playerId of [matchResult.playerA, matchResult.playerB]) {
       const player = registry.get(playerId);
@@ -112,7 +91,6 @@ export function createGameServer(config, { logger = console, persist = true, tim
     }
   }
 
-  // ----- HTTP ----------------------------------------------------------------
   const app = express();
   app.disable('x-powered-by');
   app.use(createStatsWebhookRouter({ secret: config.stats.webhookSecret, eventHandler: partnerEventHandler, logger }));
@@ -136,7 +114,6 @@ export function createGameServer(config, { logger = console, persist = true, tim
   app.use((request, response) => {
     response.status(404).json({ error: 'NOT_FOUND', message: `${request.method} ${request.path} does not exist.` });
   });
-  // eslint-disable-next-line no-unused-vars
   app.use((error, request, response, next) => {
     logger.error('[http] unexpected error:', error);
     response.status(500).json({ error: 'INTERNAL_ERROR', message: 'Unexpected server error.' });
@@ -146,7 +123,6 @@ export function createGameServer(config, { logger = console, persist = true, tim
   const webSocketServer = new WebSocketServer({ server: httpServer, path: '/ws' });
   webSocketServer.on('connection', (socket) => connectionHandler.handleConnection(socket));
 
-  // ----- start / stop --------------------------------------------------------
   const intervalIds = [];
   let webhookSubscribeTimerId = null;
 
@@ -195,7 +171,6 @@ export function createGameServer(config, { logger = console, persist = true, tim
   return { start, stop, httpServer, registry, matchmaking, matchManager, outbox, statsClient };
 }
 
-/** Starts listening; a busy port gives a clear error instead of a crash with a stack trace. */
 export function listen(server, port) {
   return new Promise((resolve, reject) => {
     server.once('error', (error) => {

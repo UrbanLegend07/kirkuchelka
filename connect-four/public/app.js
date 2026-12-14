@@ -1,18 +1,9 @@
-/**
- * Main browser app: a small state machine of screens that mirrors the player
- * state on the server.
- *
- *   CONNECTING / LOGIN -> LOBBY -> QUEUED -> IN_GAME -> GAME_OVER -> LOBBY (or QUEUED again)
- *
- * Server messages change `appState`, then render() shows the right screen.
- * User actions (buttons, board clicks) only send messages; the screen changes
- * when the server answers. The server is always the source of truth.
- */
 import { GameConnection, ConnectionStatus } from './connection.js';
 import { renderBoard, resetBoardAnimation } from './board.js';
 import {
   ClientMessageType,
   ServerMessageType,
+  NotificationKind,
   ProtocolErrorCode,
   ProtocolTiming,
   PLAYER_NAME_PATTERN,
@@ -27,38 +18,52 @@ const Screen = Object.freeze({
   GAME_OVER: 'GAME_OVER',
 });
 
-/** Czech texts for error codes; unknown codes fall back to the server message. */
 const ERROR_TEXTS = {
-  NOT_YOUR_TURN: 'Teď je na tahu soupeř.',
-  COLUMN_FULL: 'Tento sloupec je plný.',
-  COLUMN_OUT_OF_RANGE: 'Takový sloupec neexistuje.',
-  GAME_ALREADY_FINISHED: 'Hra už skončila.',
-  NAME_TAKEN: 'Hráč s tímto jménem je právě připojený. Zvol jiné jméno.',
-  INVALID_NAME: 'Jméno musí mít 3–20 znaků: písmena bez diakritiky, číslice, _ a -.',
-  INVALID_RECONNECT_TOKEN: 'Předchozí relace vypršela. Přihlas se znovu.',
-  ALREADY_IN_QUEUE: 'Už jsi ve frontě.',
-  ALREADY_IN_GAME: 'Právě hraješ jinou hru.',
+  NOT_YOUR_TURN: "It's your opponent's move.",
+  COLUMN_FULL: 'That column is full.',
+  COLUMN_OUT_OF_RANGE: 'That column does not exist.',
+  GAME_ALREADY_FINISHED: 'The game is already over.',
+  NAME_TAKEN: 'A player with this name is online right now. Pick another name.',
+  INVALID_NAME: 'Use 3–20 characters: a–z, 0–9, _ and -.',
+  INVALID_RECONNECT_TOKEN: 'Your session expired. Sign in again.',
+  ALREADY_IN_QUEUE: 'You are already in the queue.',
+  ALREADY_IN_GAME: 'You are already in a game.',
 };
 
 const GAME_END_REASON_TEXTS = {
-  FOUR_IN_A_ROW: 'Čtyři v řadě!',
-  BOARD_FULL: 'Deska je plná.',
-  TIMEOUT: 'Vypršel čas na tah.',
-  DISCONNECT: 'Hráč se nevrátil do hry.',
-  RESIGN: 'Hráč se vzdal.',
+  FOUR_IN_A_ROW: 'Four in a row.',
+  BOARD_FULL: 'The board is full.',
+  TIMEOUT: 'Time ran out.',
+  DISCONNECT: 'A player left and did not come back.',
+  RESIGN: 'A player resigned.',
 };
 
-// ---------------------------------------------------------------------------
-// App state
-// ---------------------------------------------------------------------------
+const RESULT_TITLES = { WIN: 'You won', LOSS: 'You lost', DRAW: 'Draw' };
+const RATING_NOTES = {
+  CACHE: 'Stats service is offline. Showing your last known rating.',
+  DEFAULT: 'New player: you start at 1000 ELO.',
+};
+const RANK_LABELS = { BRONZE: 'Bronze', SILVER: 'Silver', GOLD: 'Gold', DIAMOND: 'Diamond' };
+const COLUMN_LETTERS = 'abcdefg';
+
+const IDLE_BOARD = [
+  [null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, null],
+  [null, null, null, 'YELLOW', null, null, null],
+  [null, null, 'RED', 'RED', null, null, null],
+  [null, 'YELLOW', 'YELLOW', 'RED', null, null, null],
+  ['RED', 'YELLOW', 'RED', 'YELLOW', 'RED', null, null],
+];
 
 const appState = {
   screen: Screen.LOGIN,
-  player: null,        // { playerId, name, rating, ratingSource }
-  queueStatus: null,   // payload of the last queue.status
-  match: null,         // { matchId, opponent, yourColor }
-  gameState: null,     // payload of the last game.state
-  gameOver: null,      // payload of game.over
+  player: null,
+  queueStatus: null,
+  match: null,
+  gameState: null,
+  gameOver: null,
+  moves: [],
+  ratingChange: null,
 };
 
 const elements = findElements();
@@ -73,7 +78,7 @@ startApp();
 
 function startApp() {
   bindUserActions();
-  setInterval(updateTurnTimer, 200);
+  setInterval(updateClocks, 200);
 
   if (connection.hasSavedSession()) {
     appState.screen = Screen.CONNECTING;
@@ -84,10 +89,6 @@ function startApp() {
   render();
 }
 
-// ---------------------------------------------------------------------------
-// Server messages -> state changes
-// ---------------------------------------------------------------------------
-
 function handleServerMessage(type, payload) {
   switch (type) {
     case ServerMessageType.AUTH_OK:
@@ -97,7 +98,6 @@ function handleServerMessage(type, payload) {
         rating: payload.rating,
         ratingSource: payload.ratingSource,
       };
-      // With a running game the server sends match.found + game.state right after this.
       appState.screen = payload.activeMatchId ? Screen.CONNECTING : Screen.LOBBY;
       break;
 
@@ -110,12 +110,15 @@ function handleServerMessage(type, payload) {
       appState.match = { matchId: payload.matchId, opponent: payload.opponent, yourColor: payload.yourColor };
       appState.gameState = null;
       appState.gameOver = null;
+      appState.moves = [];
+      appState.ratingChange = null;
       resetBoardAnimation();
       appState.screen = Screen.IN_GAME;
       break;
 
     case ServerMessageType.GAME_STATE:
       appState.gameState = payload;
+      recordMove(payload);
       appState.screen = Screen.IN_GAME;
       break;
 
@@ -128,16 +131,19 @@ function handleServerMessage(type, payload) {
       handleServerError(payload);
       break;
 
-    // New rating after a match or after a partner webhook.
     case ServerMessageType.PLAYER_UPDATE:
       if (appState.player) {
         appState.player = { ...appState.player, rating: payload.rating, ratingSource: payload.ratingSource };
       }
+      if (payload.ratingChange && appState.screen === Screen.GAME_OVER) {
+        appState.ratingChange = { change: payload.ratingChange, rating: payload.rating };
+      } else if (payload.ratingChange) {
+        showToast(`Rating ${formatChange(payload.ratingChange)} → ${payload.rating}`, payload.ratingChange > 0 ? 'success' : 'info');
+      }
       break;
 
-    // Events from the partner stats API (RANK_CHANGED, NEW_LEADER). TODO Lukáš: show them as a toast.
     case ServerMessageType.NOTIFICATION:
-      console.info('Notification:', payload.kind, payload.data);
+      showNotification(payload);
       break;
 
     default:
@@ -146,13 +152,19 @@ function handleServerMessage(type, payload) {
   render();
 }
 
-function handleServerError(errorPayload) {
-  const text = ERROR_TEXTS[errorPayload.code] ?? errorPayload.message ?? 'Neznámá chyba.';
+function recordMove({ lastMove, moveNumber }) {
+  if (lastMove && moveNumber > appState.moves.length) {
+    appState.moves.push({ number: moveNumber, color: lastMove.color, column: lastMove.column });
+  }
+}
 
-  // A rejected login sends the player back to the login form with the reason.
+function handleServerError(errorPayload) {
+  const text = ERROR_TEXTS[errorPayload.code] ?? errorPayload.message ?? 'Something went wrong.';
+
   if (errorPayload.relatesTo === ClientMessageType.AUTH) {
     appState.screen = Screen.LOGIN;
     showLoginError(text);
+    render();
     return;
   }
   if (errorPayload.code === ProtocolErrorCode.NOT_AUTHENTICATED) {
@@ -163,24 +175,19 @@ function handleServerError(errorPayload) {
 
 function handleConnectionStatusChange(status) {
   const bannerTexts = {
-    [ConnectionStatus.CONNECTING]: 'Připojování…',
-    [ConnectionStatus.RECONNECTING]: 'Spojení přerušeno – obnovuji…',
+    [ConnectionStatus.CONNECTING]: 'Connecting…',
+    [ConnectionStatus.RECONNECTING]: 'Connection lost. Reconnecting…',
   };
   const bannerText = bannerTexts[status];
   elements.connectionBanner.hidden = !bannerText;
   elements.connectionBanner.textContent = bannerText ?? '';
 
-  // Closed for good (logout or rejected login): back to the login screen.
   if (status === ConnectionStatus.DISCONNECTED && appState.screen !== Screen.LOGIN) {
     appState.screen = Screen.LOGIN;
     appState.player = null;
     render();
   }
 }
-
-// ---------------------------------------------------------------------------
-// User actions -> messages to the server
-// ---------------------------------------------------------------------------
 
 function bindUserActions() {
   elements.loginForm.addEventListener('submit', (event) => {
@@ -223,13 +230,9 @@ function handleColumnClick(column) {
 function sendOrWarn(type, payload) {
   const wasSent = connection.send(type, payload);
   if (!wasSent) {
-    showToast('Nejsi připojen k serveru, zkus to za chvíli.', 'error');
+    showToast('Not connected to the server. Try again in a moment.', 'error');
   }
 }
-
-// ---------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------
 
 function render() {
   const screenElements = {
@@ -238,7 +241,7 @@ function render() {
     [Screen.LOBBY]: elements.screenLobby,
     [Screen.QUEUED]: elements.screenQueue,
     [Screen.IN_GAME]: elements.screenGame,
-    [Screen.GAME_OVER]: elements.screenGame, // game over = game screen + result panel under the board
+    [Screen.GAME_OVER]: elements.screenGame,
   };
   for (const screenElement of new Set(Object.values(screenElements))) {
     screenElement.hidden = screenElement !== screenElements[appState.screen];
@@ -247,7 +250,17 @@ function render() {
   renderPlayerBadge();
   if (appState.screen === Screen.LOBBY) renderLobby();
   if (appState.screen === Screen.QUEUED) renderQueue();
-  if (appState.screen === Screen.IN_GAME || appState.screen === Screen.GAME_OVER) renderGame();
+
+  const isGameScreen = appState.screen === Screen.IN_GAME || appState.screen === Screen.GAME_OVER;
+  if (isGameScreen && appState.match) {
+    renderGame();
+  } else {
+    renderIdleBoard();
+  }
+}
+
+function renderIdleBoard() {
+  renderBoard(elements.board, { board: IDLE_BOARD, canMove: false, yourColor: null, lastMove: null, onColumnClick() {} });
 }
 
 function renderPlayerBadge() {
@@ -263,16 +276,11 @@ function renderLobby() {
   elements.lobbyName.textContent = player.name;
   elements.lobbyRating.textContent = player.rating;
 
-  const ratingNotes = {
-    CACHE: 'Statistiky jsou dočasně nedostupné – zobrazuji poslední známé ELO.',
-    DEFAULT: 'Jsi tu nový – začínáš s ELO 1000.',
-  };
-  const ratingNote = ratingNotes[player.ratingSource];
+  const ratingNote = RATING_NOTES[player.ratingSource];
   elements.lobbyRatingNote.hidden = !ratingNote;
   elements.lobbyRatingNote.textContent = ratingNote ?? '';
 }
 
-/** Shows how the searched rating range grows while waiting (the matchmaking mechanic). */
 function renderQueue() {
   const queueStatus = appState.queueStatus;
   if (!queueStatus) return;
@@ -284,7 +292,6 @@ function renderQueue() {
   const yourRating = queueStatus.yourRating ?? appState.player?.rating;
   if (!range || yourRating === undefined) return;
 
-  // The track shows yourRating ± 500; the window is the current search range.
   const trackMin = yourRating - 500;
   const trackWidth = 1000;
   const toPercent = (rating) => Math.min(100, Math.max(0, ((rating - trackMin) / trackWidth) * 100));
@@ -298,17 +305,17 @@ function renderQueue() {
 
 function renderGame() {
   const { match, gameState, gameOver } = appState;
-  if (!match) return;
 
   const yourColor = match.yourColor;
   const opponentColor = yourColor === 'RED' ? 'YELLOW' : 'RED';
   elements.youDisc.className = `mini-disc disc-${yourColor.toLowerCase()}`;
   elements.opponentDisc.className = `mini-disc disc-${opponentColor.toLowerCase()}`;
+  elements.youName.textContent = `${appState.player?.name ?? ''} (you)`;
   elements.youRating.textContent = `${appState.player?.rating ?? ''} ELO`;
   elements.opponentName.textContent = match.opponent.name;
   elements.opponentRating.textContent = `${match.opponent.rating} ELO`;
 
-  const isGameOver = appState.screen === Screen.GAME_OVER && gameOver;
+  const isGameOver = appState.screen === Screen.GAME_OVER && Boolean(gameOver);
   const board = isGameOver ? gameOver.board : gameState?.board;
   if (!board) return;
 
@@ -316,7 +323,8 @@ function renderGame() {
   elements.youCard.classList.toggle('on-turn', isYourTurn);
   elements.opponentCard.classList.toggle('on-turn', !isGameOver && !isYourTurn);
   elements.opponentOffline.hidden = isGameOver || gameState?.opponentConnected !== false;
-  elements.turnIndicator.textContent = isGameOver ? '' : isYourTurn ? 'Jsi na tahu' : 'Hraje soupeř';
+  elements.turnIndicator.textContent = isGameOver ? '' : isYourTurn ? 'Your move' : "Opponent's move";
+  elements.turnIndicator.classList.toggle('is-you', isYourTurn);
 
   renderBoard(elements.board, {
     board,
@@ -327,45 +335,109 @@ function renderGame() {
     onColumnClick: handleColumnClick,
   });
 
-  elements.gameOverOverlay.hidden = !isGameOver;
+  renderMoveList();
+
+  elements.gameResult.hidden = !isGameOver;
   if (isGameOver) {
-    const titles = { WIN: 'Vyhrál jsi! 🎉', LOSS: 'Prohrál jsi', DRAW: 'Remíza' };
-    elements.gameOverTitle.textContent = titles[gameOver.result];
+    elements.gameOverTitle.textContent = RESULT_TITLES[gameOver.result];
     elements.gameOverTitle.dataset.result = gameOver.result;
     elements.gameOverReason.textContent = GAME_END_REASON_TEXTS[gameOver.reason] ?? '';
   }
-  updateTurnTimer();
+  renderRatingChange(isGameOver ? appState.ratingChange : null);
+  updateClocks();
 }
 
-/** Called 5× per second: shrinks the timer bar until the turn deadline. */
-function updateTurnTimer() {
+function renderRatingChange(ratingChange) {
+  elements.resultRating.hidden = !ratingChange;
+  if (!ratingChange) return;
+  const changeElement = document.createElement('span');
+  changeElement.className = ratingChange.change > 0 ? 'up' : 'down';
+  changeElement.textContent = formatChange(ratingChange.change);
+  elements.resultRating.replaceChildren(`${ratingChange.rating} ELO `, changeElement);
+}
+
+function formatChange(change) {
+  return change > 0 ? `+${change}` : String(change);
+}
+
+function renderMoveList() {
+  const rows = [];
+  for (let index = 0; index < appState.moves.length; index += 2) {
+    const item = document.createElement('li');
+    const number = document.createElement('span');
+    number.className = 'move-number num';
+    number.textContent = `${index / 2 + 1}.`;
+    item.append(number, moveCell(appState.moves[index]), moveCell(appState.moves[index + 1]));
+    rows.push(item);
+  }
+  if (rows.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'move-list-empty';
+    empty.textContent = 'No moves yet.';
+    rows.push(empty);
+  }
+  elements.moveList.replaceChildren(...rows);
+  elements.moveList.scrollTop = elements.moveList.scrollHeight;
+}
+
+function moveCell(move) {
+  const cell = document.createElement('span');
+  if (!move) return cell;
+  cell.className = 'move';
+  cell.classList.toggle('is-last', move === appState.moves.at(-1));
+  cell.style.setProperty('--dot', move.color === 'RED' ? 'var(--red)' : 'var(--yellow)');
+  cell.textContent = COLUMN_LETTERS[move.column];
+  return cell;
+}
+
+function updateClocks() {
   const gameState = appState.gameState;
-  const isTimerVisible = appState.screen === Screen.IN_GAME && gameState?.turnDeadline;
-  if (!isTimerVisible) {
-    elements.turnTimerFill.style.width = '0%';
-    elements.turnTimerText.textContent = '';
+  const fullTurn = formatClock(ProtocolTiming.TURN_TIMEOUT_MS);
+  const isRunning = appState.screen === Screen.IN_GAME && gameState?.turnDeadline;
+  if (!isRunning) {
+    elements.youClock.textContent = fullTurn;
+    elements.opponentClock.textContent = fullTurn;
     return;
   }
   const remainingMs = Math.max(0, Date.parse(gameState.turnDeadline) - Date.now());
-  const remainingSeconds = Math.ceil(remainingMs / 1000);
-
-  elements.turnTimerFill.style.width = `${(remainingMs / ProtocolTiming.TURN_TIMEOUT_MS) * 100}%`;
-  elements.turnTimerFill.classList.toggle('urgent', remainingSeconds <= 5);
-  elements.turnTimerText.textContent = gameState.isYourTurn
-    ? `Na tah ti zbývá ${remainingSeconds} s`
-    : `Soupeři zbývá ${remainingSeconds} s`;
+  const [activeClock, idleClock] = gameState.isYourTurn
+    ? [elements.youClock, elements.opponentClock]
+    : [elements.opponentClock, elements.youClock];
+  activeClock.textContent = formatClock(remainingMs);
+  activeClock.classList.toggle('urgent', remainingMs <= 5000);
+  idleClock.textContent = fullTurn;
+  idleClock.classList.remove('urgent');
 }
 
-// ---------------------------------------------------------------------------
-// Small UI helpers
-// ---------------------------------------------------------------------------
+function formatClock(milliseconds) {
+  const totalSeconds = Math.ceil(milliseconds / 1000);
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
 
-function showToast(text, kind = 'info') {
+function showToast(text, kind = 'info', durationMs = 3500) {
   const toastElement = document.createElement('div');
   toastElement.className = `toast toast-${kind}`;
   toastElement.textContent = text;
   elements.toastArea.append(toastElement);
-  setTimeout(() => toastElement.remove(), 3500);
+  setTimeout(() => toastElement.remove(), durationMs);
+}
+
+function showNotification({ kind, data }) {
+  if (kind === NotificationKind.RANK_CHANGED) {
+    const newRank = RANK_LABELS[data.newRank] ?? data.newRank;
+    const oldRank = RANK_LABELS[data.oldRank] ?? data.oldRank;
+    const isPromotion = Object.keys(RANK_LABELS).indexOf(data.newRank) > Object.keys(RANK_LABELS).indexOf(data.oldRank);
+    showToast(isPromotion ? `Promoted to ${newRank}` : `Rank ${oldRank} → ${newRank}`, isPromotion ? 'success' : 'info', 6000);
+  } else if (kind === NotificationKind.NEW_LEADER) {
+    const isYou = data.playerId === appState.player?.playerId;
+    showToast(
+      isYou ? `You are #1 on the leaderboard (${data.rating} ELO)` : `New #1 on the leaderboard: ${data.playerId} (${data.rating} ELO)`,
+      isYou ? 'success' : 'info',
+      6000,
+    );
+  } else {
+    console.info('Unknown notification:', kind, data);
+  }
 }
 
 function showLoginError(text) {
@@ -386,6 +458,7 @@ function findElements() {
     playerBadgeName: byId('player-badge-name'),
     playerBadgeRating: byId('player-badge-rating'),
     logoutButton: byId('logout-button'),
+    board: byId('board'),
     screenConnecting: byId('screen-connecting'),
     screenLogin: byId('screen-login'),
     screenLobby: byId('screen-lobby'),
@@ -407,19 +480,21 @@ function findElements() {
     leaveQueueButton: byId('leave-queue-button'),
     youCard: byId('you-card'),
     youDisc: byId('you-disc'),
+    youName: byId('you-name'),
     youRating: byId('you-rating'),
+    youClock: byId('you-clock'),
     opponentCard: byId('opponent-card'),
     opponentName: byId('opponent-name'),
     opponentRating: byId('opponent-rating'),
     opponentOffline: byId('opponent-offline'),
     opponentDisc: byId('opponent-disc'),
+    opponentClock: byId('opponent-clock'),
     turnIndicator: byId('turn-indicator'),
-    turnTimerFill: byId('turn-timer-fill'),
-    turnTimerText: byId('turn-timer-text'),
-    board: byId('board'),
-    gameOverOverlay: byId('game-over-overlay'),
+    moveList: byId('move-list'),
+    gameResult: byId('game-result'),
     gameOverTitle: byId('game-over-title'),
     gameOverReason: byId('game-over-reason'),
+    resultRating: byId('result-rating'),
     playAgainButton: byId('play-again-button'),
     backToLobbyButton: byId('back-to-lobby-button'),
   };

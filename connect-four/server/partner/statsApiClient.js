@@ -1,13 +1,3 @@
-/**
- * HTTP client for the partner project's stats REST API (ELO, match history).
- * Contract: docs/partner-api.md
- *
- * Every call has a timeout. When the partner fails several times in a row, the client
- * stops calling it for a short cooldown ("circuit breaker"), so players do not wait
- * for a timeout on every login while the partner is down.
- */
-
-/** The partner did not answer, timed out, answered 5xx, or the cooldown is active. Worth retrying later. */
 export class PartnerUnavailableError extends Error {
   constructor(message, { cause } = {}) {
     super(message, { cause });
@@ -15,7 +5,6 @@ export class PartnerUnavailableError extends Error {
   }
 }
 
-/** The partner answered with 4xx: our request is wrong and retrying it will not help. */
 export class PartnerRejectedError extends Error {
   constructor(status, body) {
     super(`Partner rejected the request with HTTP ${status}: ${JSON.stringify(body)}`);
@@ -42,10 +31,6 @@ export class StatsApiClient {
     this.lastError = null;
   }
 
-  /**
-   * GET /players/{playerId}/rating
-   * @returns {Promise<{ playerId: string, rating: number } | null>} null when the partner does not know the player (404)
-   */
   async getRating(playerId) {
     const response = await this.request('GET', `/players/${encodeURIComponent(playerId)}/rating`, { allowNotFound: true });
     if (response === null) {
@@ -57,12 +42,6 @@ export class StatsApiClient {
     return { playerId, rating: Math.round(response.rating) };
   }
 
-  /**
-   * POST /matches
-   * A repeated matchId is not an error: the partner answers 200 with the original result or 409,
-   * both mean "already recorded".
-   * @returns {Promise<{ duplicate: boolean, ratings: Record<string, number> | null }>}
-   */
   async postMatch(matchResult) {
     try {
       const response = await this.request('POST', '/matches', { body: matchResult });
@@ -75,12 +54,10 @@ export class StatsApiClient {
     }
   }
 
-  /** POST /subscriptions — asks the partner to send us webhooks. */
   async subscribeToWebhooks({ url, events }) {
     return this.request('POST', '/subscriptions', { body: { url, events } });
   }
 
-  /** For GET /api/status. */
   getStatus() {
     return {
       baseUrl: this.baseUrl,
@@ -124,7 +101,6 @@ export class StatsApiClient {
     if (response.status >= 500) {
       throw this.recordFailure(new PartnerUnavailableError(`${method} ${path} returned HTTP ${response.status}`));
     }
-    // A 4xx answer means the partner is alive, only our request was refused.
     this.recordSuccess();
     if (response.status === 404 && allowNotFound) {
       return null;
@@ -164,7 +140,6 @@ async function readJson(response) {
   }
 }
 
-/** Accepts { ratings: { playerId: number } } from the POST /matches answer; anything else → null. */
 function extractRatings(responseBody) {
   const ratings = responseBody?.ratings;
   if (!ratings || typeof ratings !== 'object') {

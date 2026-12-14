@@ -1,7 +1,3 @@
-/**
- * The matchmaking queue: players join and leave it, and once per second (tick)
- * everyone waiting gets a queue.status and the matchmaker tries to form pairs.
- */
 import { ServerMessageType, ProtocolErrorCode } from '../../shared/protocol.js';
 import { PlayerState } from '../players/playerRegistry.js';
 import { findPairs, getRatingRange } from './matchmaker.js';
@@ -16,7 +12,6 @@ export class MatchmakingService {
     this.botSettings = botSettings;
     this.now = now;
     this.logger = logger;
-    /** playerIds in the order they joined */
     this.queuedPlayerIds = [];
   }
 
@@ -37,7 +32,6 @@ export class MatchmakingService {
     this.queuedPlayerIds.push(player.playerId);
     this.logger.info(`[queue] ${player.playerId} joined (rating ${player.rating})`);
 
-    // Refresh the rating in the background; the next tick already uses the new value.
     this.ratingService.refreshPlayerRating(player).catch(() => {});
 
     this.sendQueueStatus(player);
@@ -52,7 +46,6 @@ export class MatchmakingService {
     this.messenger.send(player, ServerMessageType.QUEUE_STATUS, { state: 'IDLE', waitingSeconds: 0, playersInQueue: this.size });
   }
 
-  /** Removes a player from the queue (leave, disconnect or matched). Does nothing if not queued. */
   remove(player) {
     const queueIndex = this.queuedPlayerIds.indexOf(player.playerId);
     if (queueIndex !== -1) {
@@ -64,7 +57,6 @@ export class MatchmakingService {
     player.queuedAt = null;
   }
 
-  /** Called every second: status for everyone waiting, then pair whoever can be paired. */
   tick({ sendStatus = true } = {}) {
     const queuedPlayers = this.queuedPlayerIds.map((playerId) => this.registry.get(playerId)).filter(Boolean);
     const nowMs = this.now();

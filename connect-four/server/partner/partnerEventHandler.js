@@ -1,10 +1,3 @@
-/**
- * What we do with webhook events from the partner stats API.
- * Contract: docs/partner-api.md, section "Webhooks".
- *
- *   player.rank_changed     → update the player's rating, send player.update + notification RANK_CHANGED
- *   leaderboard.new_leader  → notification NEW_LEADER to every online player
- */
 import { ServerMessageType, NotificationKind } from '../../shared/protocol.js';
 import { RatingSource } from '../players/playerRegistry.js';
 
@@ -28,10 +21,6 @@ export class PartnerEventHandler {
     this.logger = logger;
   }
 
-  /**
-   * @param {{ eventId: string, type: string, occurredAt?: string, data: object }} event
-   * @returns {string} EventHandlingResult; throws InvalidEventError for a known type with invalid data
-   */
   handle(event) {
     switch (event.type) {
       case PartnerEventType.RANK_CHANGED:
@@ -41,7 +30,6 @@ export class PartnerEventHandler {
         this.handleNewLeader(event.data);
         return EventHandlingResult.ACCEPTED;
       default:
-        // Unknown events are answered 200 too, so the partner does not retry them forever.
         this.logger.info(`[webhook] ignoring unknown event type "${event.type}"`);
         return EventHandlingResult.IGNORED;
     }

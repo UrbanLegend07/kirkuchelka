@@ -1,10 +1,5 @@
-/**
- * All known players: who is online, who is waiting, who is in which match.
- * A player stays here for a while after disconnecting so they can come back with their reconnect token.
- */
 import crypto from 'node:crypto';
 
-/** Player state machine: IDLE → QUEUED → MATCHED → IN_GAME → IDLE (QUEUED → IDLE on queue.leave). */
 export const PlayerState = Object.freeze({
   IDLE: 'IDLE',
   QUEUED: 'QUEUED',
@@ -23,13 +18,10 @@ export class PlayerRegistry {
     this.defaultRating = defaultRating;
     this.offlinePlayerTtlMs = offlinePlayerTtlMs;
     this.now = now;
-    /** playerId -> player */
     this.playersById = new Map();
-    /** reconnectToken -> playerId */
     this.playerIdsByReconnectToken = new Map();
   }
 
-  /** Player names are case-insensitive: "Lukas" and "lukas" are the same player. */
   static toPlayerId(name) {
     return name.toLowerCase();
   }
@@ -73,7 +65,6 @@ export class PlayerRegistry {
     }
   }
 
-  /** Players with an open WebSocket connection. */
   getOnlinePlayers() {
     return [...this.playersById.values()].filter((player) => player.socket !== null);
   }
@@ -82,10 +73,6 @@ export class PlayerRegistry {
     return this.getOnlinePlayers().length;
   }
 
-  /**
-   * Forgets players that have been offline for too long and are not in a game.
-   * Without this the map would grow forever. Returns the removed ids.
-   */
   removeExpiredOfflinePlayers() {
     const removedPlayerIds = [];
     for (const player of this.playersById.values()) {

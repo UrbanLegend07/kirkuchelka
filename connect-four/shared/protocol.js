@@ -1,22 +1,5 @@
-/**
- * WebSocket message protocol shared by the server and the browser.
- *
- * Every message is JSON text in the same envelope:
- *   { "type": "game.move", "payload": { ... } }
- *
- * This file contains:
- *   - the names of all message types and error codes (one place, no typos),
- *   - timing constants that both sides must agree on,
- *   - createMessage()        builds the JSON text of a message,
- *   - parseClientMessage()   validates a message that came FROM a browser (server uses it),
- *   - buildGameStatePayload() / buildGameOverPayload()  turn the game state into message payloads.
- *
- * Full human-readable documentation: docs/messages.md
- */
-
 import { GameStatus, getResultForPlayer, getOpponentId } from './connectFour.js';
 
-/** Messages sent by the browser to the server. */
 export const ClientMessageType = Object.freeze({
   AUTH: 'auth',
   QUEUE_JOIN: 'queue.join',
@@ -25,7 +8,6 @@ export const ClientMessageType = Object.freeze({
   PONG: 'pong',
 });
 
-/** Messages sent by the server to the browser. */
 export const ServerMessageType = Object.freeze({
   AUTH_OK: 'auth.ok',
   PING: 'ping',
@@ -38,17 +20,11 @@ export const ServerMessageType = Object.freeze({
   ERROR: 'error',
 });
 
-/** Kinds of the `notification` message (events forwarded from the partner stats API). */
 export const NotificationKind = Object.freeze({
   RANK_CHANGED: 'RANK_CHANGED',
   NEW_LEADER: 'NEW_LEADER',
 });
 
-/**
- * Error codes of the `error` message (protocol and lobby errors).
- * Errors of an invalid move use MoveErrorCode from connectFour.js
- * (NOT_YOUR_TURN, COLUMN_FULL, ...) and are sent in the same `error` message.
- */
 export const ProtocolErrorCode = Object.freeze({
   INVALID_JSON: 'INVALID_JSON',
   INVALID_MESSAGE: 'INVALID_MESSAGE',
@@ -64,7 +40,6 @@ export const ProtocolErrorCode = Object.freeze({
   MATCH_NOT_FOUND: 'MATCH_NOT_FOUND',
 });
 
-/** Timing rules, in milliseconds. */
 export const ProtocolTiming = Object.freeze({
   PING_INTERVAL_MS: 15_000,
   PONG_TIMEOUT_MS: 30_000,
@@ -72,24 +47,12 @@ export const ProtocolTiming = Object.freeze({
   TURN_TIMEOUT_MS: 30_000,
 });
 
-/** Player names: 3–20 characters, letters, digits, "_" and "-". */
 export const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_-]{3,20}$/;
 
-/** Builds the JSON text of one message. */
 export function createMessage(type, payload = {}) {
   return JSON.stringify({ type, payload });
 }
 
-/**
- * Validates a raw message received from a browser.
- *
- * Returns { ok: true, message: { type, payload } }
- *      or { ok: false, error: { code, message } } that can be sent back in an `error` message.
- *
- * Only the SHAPE of the message is checked here. Whether the action is allowed
- * right now (is the player in a queue, is it their turn, ...) is checked by the server
- * and by the game logic.
- */
 export function parseClientMessage(rawText) {
   let parsedMessage;
   try {
@@ -121,10 +84,6 @@ export function parseClientMessage(rawText) {
   return { ok: true, message: { type, payload } };
 }
 
-/**
- * Builds the payload of `game.state` for ONE player (each player gets their own,
- * because `yourColor` and `isYourTurn` differ).
- */
 export function buildGameStatePayload({ matchId, gameState, viewerPlayerId, turnDeadline, opponentConnected = true }) {
   const lastMove = gameState.moveHistory.at(-1) ?? null;
   return {
@@ -140,7 +99,6 @@ export function buildGameStatePayload({ matchId, gameState, viewerPlayerId, turn
   };
 }
 
-/** Builds the payload of `game.over` for ONE player. */
 export function buildGameOverPayload({ matchId, gameState, viewerPlayerId }) {
   return {
     matchId,
@@ -152,10 +110,6 @@ export function buildGameOverPayload({ matchId, gameState, viewerPlayerId }) {
     board: gameState.board,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Payload validators: return null when the payload is fine, or { code, message }.
-// ---------------------------------------------------------------------------
 
 const CLIENT_PAYLOAD_VALIDATORS = {
   [ClientMessageType.AUTH]: validateAuthPayload,

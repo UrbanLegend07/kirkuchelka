@@ -43,11 +43,11 @@ test('when the partner is down the result waits and is retried with growing dela
   assert.equal(outbox.getStatus().pending, 1);
   assert.equal((await store.read()).pending.length, 1, 'saved, so a restart does not lose it');
 
-  currentTime = 50; // first retry delay (100 ms) has not passed yet
+  currentTime = 50;
   await outbox.deliverDueEntries();
   assert.equal(outbox.pendingEntries[0].attempts, 1);
 
-  currentTime = 100; // second attempt fails, next delay is 500 ms
+  currentTime = 100;
   await outbox.deliverDueEntries();
   assert.equal(outbox.pendingEntries[0].nextAttemptAt, 600);
 

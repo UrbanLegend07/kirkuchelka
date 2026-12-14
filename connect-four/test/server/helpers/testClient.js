@@ -1,7 +1,3 @@
-/**
- * WebSocket test client: collects every message from the server and lets a test
- * wait for the next message of a given type.
- */
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 
@@ -22,7 +18,6 @@ export async function connectClient(port) {
       socket.send(text);
     },
 
-    /** Waits for (and removes) the first unread message of `type` that matches `predicate`. */
     async next(type, predicate = () => true, timeoutMs = 3000) {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
@@ -48,7 +43,6 @@ export async function connectClient(port) {
   };
 }
 
-/** Logs in and returns the auth.ok payload. */
 export async function login(client, name) {
   client.send('auth', { name });
   return client.next('auth.ok');

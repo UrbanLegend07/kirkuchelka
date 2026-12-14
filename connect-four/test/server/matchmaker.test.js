@@ -5,7 +5,6 @@ import { findPairs, getRatingTolerance, getRatingRange } from '../../server/matc
 const SETTINGS = { initialTolerance: 100, tolerancePerSecond: 20, maxTolerance: 400 };
 const NOW = 1_000_000;
 
-/** Queue entry that has waited `waitingSeconds`. */
 function waitingPlayer(playerId, rating, waitingSeconds) {
   return { playerId, rating, queuedAt: NOW - waitingSeconds * 1000 };
 }
@@ -25,7 +24,6 @@ test('two close players are paired immediately', () => {
 });
 
 test('players too far apart are not paired until both ranges are wide enough', () => {
-  // difference 250: needs (250 - 100) / 20 = 7.5 → 8 seconds of waiting for BOTH players
   const queueAfter3Seconds = [waitingPlayer('a', 1000, 3), waitingPlayer('b', 1250, 3)];
   assert.equal(findPairs(queueAfter3Seconds, NOW, SETTINGS).length, 0);
 

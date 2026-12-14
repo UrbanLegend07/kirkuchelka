@@ -1,9 +1,3 @@
-/**
- * A very simple Connect Four bot, used when BOT_ENABLED=true and a player waits alone
- * (handy for development and for the presentation). Bot matches are never sent to the partner API.
- *
- * Strategy: win if possible, block the opponent if needed, otherwise prefer the middle.
- */
 import { applyMove, getAvailableColumns, getOpponentId } from '../../shared/connectFour.js';
 
 export const BOT_THINKING_TIME_MS = { min: 500, max: 1400 };
@@ -17,14 +11,12 @@ export function chooseBotColumn(gameState, botId, random = Math.random) {
     return winningColumn;
   }
 
-  // Pretend it is the opponent's turn to see where they would win.
   const opponentTurnState = { ...gameState, currentPlayerId: opponentId };
   const blockingColumn = availableColumns.find((column) => wouldWin(opponentTurnState, opponentId, column));
   if (blockingColumn !== undefined) {
     return blockingColumn;
   }
 
-  // Score = distance from the middle plus a bit of randomness, lowest score wins.
   const middleColumn = Math.floor(gameState.columnCount / 2);
   const scoredColumns = availableColumns.map((column) => ({ column, score: Math.abs(column - middleColumn) + random() * 2 }));
   scoredColumns.sort((first, second) => first.score - second.score);

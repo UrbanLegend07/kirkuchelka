@@ -1,8 +1,3 @@
-/**
- * One WebSocket connection = one browser tab.
- * Validates every message (shared/protocol.js), handles login and sends the rest
- * to the matchmaking or the match manager.
- */
 import {
   ClientMessageType,
   ServerMessageType,
@@ -23,8 +18,8 @@ export class ConnectionHandler {
   }
 
   handleConnection(socket) {
-    socket.playerId = null; // set after a successful auth
-    socket.pendingPlayerId = null; // set while the rating of a new login is being loaded
+    socket.playerId = null;
+    socket.pendingPlayerId = null;
     socket.on('message', (rawData) => {
       this.handleMessage(socket, rawData.toString()).catch((error) => {
         this.logger.error('[ws] unexpected error while handling a message:', error);
@@ -60,13 +55,9 @@ export class ConnectionHandler {
         player.lastPongAt = this.now();
         return undefined;
       default:
-        return undefined; // cannot happen, parseClientMessage knows only the types above
+        return undefined;
     }
   }
-
-  // -------------------------------------------------------------------------
-  // Login
-  // -------------------------------------------------------------------------
 
   async handleAuth(socket, payload) {
     if (socket.playerId || socket.pendingPlayerId) {
@@ -85,7 +76,6 @@ export class ConnectionHandler {
         message: 'Unknown or expired reconnect token, log in with your name.',
       }, 'auth');
     }
-    // A new tab / reconnect replaces the old connection.
     this.replaceOldSocket(player, socket);
     this.completeLogin(socket, player);
     return undefined;
@@ -101,8 +91,6 @@ export class ConnectionHandler {
       player = this.registry.create({ playerId, name });
     }
 
-    // Reserve the name right away, so a second tab with the same name gets NAME_TAKEN
-    // while we are still waiting for the partner API.
     player.socket = socket;
     socket.pendingPlayerId = playerId;
 
@@ -110,7 +98,7 @@ export class ConnectionHandler {
 
     socket.pendingPlayerId = null;
     if (player.socket !== socket) {
-      return undefined; // the tab was closed while we were loading the rating
+      return undefined;
     }
     this.completeLogin(socket, player);
     return undefined;
@@ -140,20 +128,16 @@ export class ConnectionHandler {
   replaceOldSocket(player, newSocket) {
     const oldSocket = player.socket;
     if (oldSocket && oldSocket !== newSocket) {
-      player.socket = null; // so closing the old socket is not treated as a disconnect
+      player.socket = null;
       oldSocket.playerId = null;
       oldSocket.close(4000, 'Replaced by a newer connection');
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Disconnect
-  // -------------------------------------------------------------------------
-
   handleClose(socket) {
     const player = this.registry.get(socket.playerId ?? socket.pendingPlayerId);
     if (!player || player.socket !== socket) {
-      return; // never logged in, or replaced by a newer connection
+      return;
     }
     player.socket = null;
     player.disconnectedAt = this.now();
@@ -168,7 +152,6 @@ export class ConnectionHandler {
   }
 }
 
-/** For error messages: try to read the type even from an invalid message. */
 function guessMessageType(rawText) {
   try {
     const parsed = JSON.parse(rawText);

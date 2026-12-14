@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { StatsApiClient, PartnerUnavailableError, PartnerRejectedError } from '../../server/partner/statsApiClient.js';
 
-/** fetch replacement that answers from a list of prepared responses (or throws). */
 function fakeFetch(answers) {
   const calls = [];
   const fetchImpl = async (url, options) => {

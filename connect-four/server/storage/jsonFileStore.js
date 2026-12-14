@@ -1,18 +1,12 @@
-/**
- * Tiny persistence for data that must survive a server restart
- * (unsent match results, last known ratings). One JSON file per store.
- */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export class JsonFileStore {
   constructor(filePath) {
     this.filePath = filePath;
-    /** Writes run one after another, two writes never touch the file at the same time. */
     this.writeQueue = Promise.resolve();
   }
 
-  /** Returns the saved value, or `defaultValue` when the file does not exist or is broken. */
   async read(defaultValue) {
     try {
       return JSON.parse(await fs.readFile(this.filePath, 'utf8'));
@@ -24,7 +18,6 @@ export class JsonFileStore {
     }
   }
 
-  /** Writes to a temporary file first and then renames it, so a crash never leaves half a file. */
   write(value) {
     const content = JSON.stringify(value, null, 2);
     const writeTask = this.writeQueue.then(async () => {
@@ -38,7 +31,6 @@ export class JsonFileStore {
   }
 }
 
-/** Same interface without a file, used in tests. */
 export class MemoryStore {
   constructor(initialValue) {
     this.value = initialValue;

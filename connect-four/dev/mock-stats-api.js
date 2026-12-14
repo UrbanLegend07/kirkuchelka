@@ -1,18 +1,3 @@
-/**
- * DEVELOPMENT MOCK of the partner stats API — not part of our project, only a stand-in
- * until the other pair's server is running. It implements docs/partner-api.md:
- *
- *   GET  /players/:playerId/rating   404 for unknown players
- *   POST /matches                    ELO calculation, duplicate matchId is answered with the original result
- *   POST /subscriptions              register a webhook URL
- *   webhooks player.rank_changed and leaderboard.new_leader, signed with HMAC
- *
- * Extra endpoints for testing outages:
- *   POST /dev/outage  { "down": true }   every API call answers 503 until { "down": false }
- *   GET  /dev/state                       ratings, matches, subscribers
- *
- * Run alone:  npm run mock:stats   (port 4000)   — or everything at once with npm run dev
- */
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -30,15 +15,14 @@ const RANKS = [
 const WEBHOOK_RETRY_DELAYS_MS = [1000, 5000];
 
 export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls = [], logger = console }) {
-  const players = new Map(); // playerId -> { rating, gamesPlayed }
-  const matchResponses = new Map(); // matchId -> response body
+  const players = new Map();
+  const matchResponses = new Map();
   const subscriberUrls = new Set(defaultWebhookUrls);
   let isDown = false;
 
   const app = express();
   app.use(express.json());
 
-  // ----- dev controls (no API key) ------------------------------------------
   app.post('/dev/outage', (request, response) => {
     isDown = Boolean(request.body?.down);
     logger.info(`[mock stats] outage ${isDown ? 'ON — answering 503' : 'OFF'}`);
@@ -48,7 +32,6 @@ export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls =
     response.json({ down: isDown, players: Object.fromEntries(players), matches: [...matchResponses.keys()], subscribers: [...subscriberUrls] });
   });
 
-  // ----- outage + API key -----------------------------------------------------
   app.use((request, response, next) => {
     if (isDown) {
       return response.status(503).json({ error: 'SERVICE_UNAVAILABLE', message: 'Mock outage is on.' });
@@ -59,7 +42,6 @@ export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls =
     return next();
   });
 
-  // ----- API ------------------------------------------------------------------
   app.get('/players/:playerId/rating', (request, response) => {
     const player = players.get(request.params.playerId);
     if (!player) {
@@ -75,7 +57,6 @@ export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls =
     }
     const { matchId, playerA, playerB, result } = request.body;
 
-    // Idempotent: the same matchId again → same answer, ELO is not counted twice.
     if (matchResponses.has(matchId)) {
       return response.status(200).json({ ...matchResponses.get(matchId), duplicate: true });
     }
@@ -101,7 +82,6 @@ export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls =
     logger.info(`[mock stats] POST /matches ${matchId}: ${playerA} ${oldRatings[playerA]}→${playerAStats.rating}, ${playerB} ${oldRatings[playerB]}→${playerBStats.rating}`);
     response.status(201).json(responseBody);
 
-    // Webhooks after answering, like a real service would.
     for (const playerId of [playerA, playerB]) {
       const oldRank = getRank(oldRatings[playerId]);
       const newRank = getRank(players.get(playerId).rating);
@@ -126,7 +106,6 @@ export function createMockStatsApi({ apiKey, webhookSecret, defaultWebhookUrls =
     return response.status(201).json({ subscriptionId: `sub_${crypto.createHash('sha1').update(url).digest('hex').slice(0, 8)}`, url, events: request.body.events ?? [] });
   });
 
-  // ----- helpers ----------------------------------------------------------------
   function getOrCreatePlayer(playerId) {
     if (!players.has(playerId)) {
       players.set(playerId, { rating: 1000, gamesPlayed: 0 });
@@ -193,7 +172,6 @@ function getRank(rating) {
   return RANKS.filter((rank) => rating >= rank.minRating).at(-1).name;
 }
 
-/** New players move faster: K = 40 for the first 10 games, then 20. */
 function getKFactor(playerStats) {
   return playerStats.gamesPlayed < 10 ? 40 : 20;
 }
@@ -209,7 +187,6 @@ function validateMatch(body) {
   return null;
 }
 
-// Started directly (npm run mock:stats)?
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.MOCK_STATS_PORT ?? 4000);
   const mockApi = createMockStatsApi({

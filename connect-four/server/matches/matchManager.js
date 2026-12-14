@@ -1,11 +1,3 @@
-/**
- * Running matches (rooms): creating them, moves, the turn timer, disconnects and the end of the game.
- *
- * The game rules themselves are in shared/connectFour.js — this class only decides WHEN
- * something happens (a move arrives, a timer runs out, a player disconnects) and who gets which message.
- *
- * Room state machine: WAITING → PLAYING → FINISHED, or ABANDONED when both players are gone.
- */
 import crypto from 'node:crypto';
 import { createGame, applyMove, forfeitGame, toMatchResult, GameStatus, GameEndReason, getOpponentId } from '../../shared/connectFour.js';
 import { ServerMessageType, ProtocolErrorCode, buildGameStatePayload, buildGameOverPayload } from '../../shared/protocol.js';
@@ -20,11 +12,6 @@ export const RoomState = Object.freeze({
 });
 
 export class MatchManager {
-  /**
-   * @param {object} options
-   * @param {(matchResult: object) => void} options.onMatchFinished called with the POST /matches payload
-   *        for every finished match between two real players (not for bot or abandoned matches)
-   */
   constructor({
     registry,
     messenger,
@@ -45,7 +32,6 @@ export class MatchManager {
     this.now = now;
     this.botThinkingTimeMs = botThinkingTimeMs;
     this.logger = logger;
-    /** matchId -> match */
     this.matchesById = new Map();
   }
 
@@ -57,12 +43,7 @@ export class MatchManager {
     return this.matchesById.get(matchId) ?? null;
   }
 
-  // -------------------------------------------------------------------------
-  // Start
-  // -------------------------------------------------------------------------
-
   startMatch(candidateA, candidateB) {
-    // Random first player: moving first is an advantage in Connect Four.
     const [firstPlayer, secondPlayer] = this.random() < 0.5 ? [candidateA, candidateB] : [candidateB, candidateA];
 
     const match = {
@@ -73,7 +54,6 @@ export class MatchManager {
       turnDeadline: null,
       turnTimerId: null,
       botTimerId: null,
-      /** playerId -> timer that ends the game if the player does not come back */
       disconnectTimerIds: new Map(),
     };
     this.matchesById.set(match.matchId, match);
@@ -102,10 +82,6 @@ export class MatchManager {
       youStart: match.gameState.playerIds[0] === player.playerId,
     });
   }
-
-  // -------------------------------------------------------------------------
-  // Moves
-  // -------------------------------------------------------------------------
 
   handleMove(player, payload) {
     const match = this.getMatch(payload.matchId);
@@ -142,7 +118,6 @@ export class MatchManager {
     }, this.turnTimeoutMs);
   }
 
-  /** Every player gets their own game.state (yourColor / isYourTurn differ). */
   broadcastGameState(match) {
     for (const playerId of match.gameState.playerIds) {
       const opponent = this.registry.get(getOpponentId(match.gameState, playerId));
@@ -170,10 +145,6 @@ export class MatchManager {
     }, this.botThinkingTimeMs());
   }
 
-  // -------------------------------------------------------------------------
-  // Disconnect / reconnect
-  // -------------------------------------------------------------------------
-
   handlePlayerDisconnected(player) {
     const match = this.getMatch(player.matchId);
     if (!match || !this.isRunning(match)) {
@@ -181,13 +152,12 @@ export class MatchManager {
     }
     const opponent = this.registry.get(getOpponentId(match.gameState, player.playerId));
 
-    // Nobody left who could finish the game.
     if (!this.isConnected(opponent)) {
       this.abandonMatch(match);
       return;
     }
 
-    this.broadcastGameState(match); // the opponent sees opponentConnected: false
+    this.broadcastGameState(match);
     const disconnectTimerId = setTimeout(() => {
       if (this.isRunning(match)) {
         this.logger.info(`[match] ${match.matchId}: ${player.playerId} did not come back`);
@@ -197,7 +167,6 @@ export class MatchManager {
     match.disconnectTimerIds.set(player.playerId, disconnectTimerId);
   }
 
-  /** The player is back (auth with reconnectToken): repeat match.found and send the current state. */
   handlePlayerReconnected(player) {
     const match = this.getMatch(player.matchId);
     if (!match) {
@@ -208,10 +177,6 @@ export class MatchManager {
     this.sendMatchFound(match, player);
     this.broadcastGameState(match);
   }
-
-  // -------------------------------------------------------------------------
-  // End
-  // -------------------------------------------------------------------------
 
   endByForfeit(match, losingPlayerId, reason) {
     const forfeitResult = forfeitGame(match.gameState, losingPlayerId, reason);
@@ -225,7 +190,6 @@ export class MatchManager {
     match.roomState = RoomState.FINISHED;
     this.clearTimers(match);
 
-    // Final game.state first (so the last disc is drawn), then game.over.
     this.broadcastGameState(match);
     const players = match.gameState.playerIds.map((playerId) => this.registry.get(playerId));
     for (const player of players) {
@@ -239,7 +203,6 @@ export class MatchManager {
     const outcome = match.gameState.outcome;
     this.logger.info(`[match] ${match.matchId} finished: ${outcome.reason}, winner ${outcome.winnerId ?? '-'}`);
 
-    // Bot matches do not count for the ELO of real players.
     const isBotMatch = players.some((player) => player.isBot);
     if (!isBotMatch) {
       const [playerAId, playerBId] = match.gameState.playerIds;
@@ -257,7 +220,6 @@ export class MatchManager {
     this.releasePlayers(match, players);
   }
 
-  /** Both players are gone: the game ends without a result and nothing is sent to the partner API. */
   abandonMatch(match) {
     match.roomState = RoomState.ABANDONED;
     this.clearTimers(match);
@@ -286,7 +248,6 @@ export class MatchManager {
     match.turnDeadline = null;
   }
 
-  /** Stops all timers (server shutdown). */
   stop() {
     this.matchesById.forEach((match) => this.clearTimers(match));
   }

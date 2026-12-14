@@ -36,7 +36,7 @@ Every message in both directions has the same shape:
 - A move only chooses a **column (0–6)**; the disc falls to the lowest empty cell.
 - Four discs of one color in a row (horizontal, vertical, diagonal) win. Full board without a line = draw.
 - The first player plays **RED** and moves first. The server chooses the first player **randomly**
-  (the first player has an advantage — this keeps ELO fair). In a rematch the colors are swapped.
+  (the first player has an advantage — this keeps ELO fair). "Play again" means a new match with a new random draw.
 
 ---
 
@@ -355,10 +355,10 @@ room.gameState = moveResult.state;
 
 ---
 
-## 10. Open points to agree on ⚠️
+## 10. Design decisions
 
-1. `auth.ok` and server `ping` were not in the original message list — needed for reconnect and heartbeat.
-2. `playerId` = name (simple, matches `"playerA": "richard"` in `POST /matches`). Is that fine for the partner API?
-3. `ratingSource` in `auth.ok` — lets the frontend show "rating may be outdated" when the partner is down.
-4. Random first player + swapped colors in a rematch.
-5. ~~Optional `newRating` in `game.over`~~ → solved by the separate `player.update` message (the partner answers after `game.over` is sent).
+1. `auth.ok` and server `ping` were added to the original message list — needed for reconnect and heartbeat.
+2. `playerId` = lowercase name, the same id the partner stats API uses (`"playerA": "richard"` in `POST /matches`) — agreed with the partner.
+3. `ratingSource` in `auth.ok` / `player.update` — the frontend shows "statistics temporarily unavailable" when the partner is down.
+4. The first player is chosen randomly for every match (moving first is an advantage in Connect Four).
+5. The new rating is not part of `game.over`: the partner answers after the game ends, so it comes in a separate `player.update`.

@@ -4,8 +4,9 @@ Contract between **our game server** (Connect Four Online, WebSocket) and the **
 (stats REST API: ELO ratings, ranks, match history, webhooks).
 The same text must be in the documentation of both projects.
 
-> **Status: PROPOSAL for agreement with the partner pair.** Change it together, then update both repositories.
-> A runnable mock of the partner side is in [`dev/mock-stats-api.js`](../dev/mock-stats-api.js).
+> **Status: AGREED** with the partner pair (project *Connect Four Stats API*, `api_proconn4`, its `docs/partner-contract.md`).
+> Tested together on 14. 12. 2026: login rating, match results, rank / leader webhooks, partner outage and recovery.
+> A runnable mock of the partner side for development is in [`dev/mock-stats-api.js`](../dev/mock-stats-api.js).
 
 ---
 
@@ -150,10 +151,15 @@ const rawBody = JSON.stringify(event);
 const signature = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
 ```
 
-## 6. Open points ⚠️
+## 6. Agreed points
 
-1. Endpoint name `GET /players/{id}/rating` vs. `GET /players/{id}` (full profile) — which one will the partner have?
-2. `playerId` = lowercase name — OK for the partner?
-3. Will `POST /matches` return `ratings`?
-4. Duplicate `matchId`: 200 with the original answer, or 409? (we accept both)
-5. Shared values for the demo: partner URL, `X-API-Key`, webhook secret, our public URL.
+| # | point | agreed answer |
+|---|---|---|
+| 1 | endpoint for the rating | `GET /players/{playerId}/rating` (the full profile is `GET /players/{playerId}`) |
+| 2 | `playerId` | lowercase name `[a-z0-9_-]{3,20}` |
+| 3 | `ratings` / `ratingChanges` in the answer of `POST /matches` | always present |
+| 4 | duplicate `matchId` | `200` with the original answer + `"duplicate": true` (we also accept `409`) |
+| 5 | wrong API key | `401 INVALID_API_KEY` |
+| 6 | webhook retries by the partner | 1 s, 5 s, 30 s, 2 min, then `FAILED` |
+| 7 | test event on subscribe | `subscription.test`, we answer `200 { "status": "ignored" }` |
+| 8 | values for the demo | exchanged privately (API key, webhook secret, IP addresses), never in the repository |

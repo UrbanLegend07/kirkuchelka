@@ -18,7 +18,7 @@ outbox with retries for match results).
 | Frontend (`public/`) | Lukáš | ✅ |
 | Game server (`server/`): queue, matchmaking, rooms, turn timer, heartbeat, reconnect | Richard | ✅ + tests |
 | Partner integration (`server/partner/`): REST client, rating cache, outbox, webhook + HMAC | Richard | ✅ + tests |
-| Partner contract (`docs/partner-api.md`), mock partner API (`dev/`) | Richard | ✅ proposal for agreement |
+| Partner contract (`docs/partner-api.md`), mock partner API (`dev/`) | Richard | ✅ agreed and tested with the partner |
 
 ## Running
 
@@ -33,12 +33,30 @@ npm run dev       # game server :3000 + mock partner stats API :4000, bot enable
 Open http://localhost:3000 in **two browser windows** (or one normal + one private window) and log in
 with two different names. Playing alone: after 8 s of waiting a bot joins.
 
-Against the **real partner API**:
+### With the real partner API (*Connect Four Stats API*, project `api_proconn4`)
+
+Start the partner API first (in its folder: `npm install`, `copy .env.example .env`, `npm start` → port 4000), then here:
 
 ```bash
-cp .env.example .env    # Windows: copy .env.example .env — then fill in STATS_API_URL, key, secret
+cp .env.example .env    # Windows: copy .env.example .env
 npm start
 ```
+
+`.env` for both apps on **one computer**:
+
+```
+STATS_API_URL=http://localhost:4000
+STATS_API_KEY=dev-api-key
+STATS_WEBHOOK_SECRET=dev-webhook-secret
+PUBLIC_WEBHOOK_URL=http://localhost:3000/webhooks/stats
+```
+
+On **two computers**: use the IP addresses instead of `localhost` (`STATS_API_URL=http://<partner IP>:4000`,
+`PUBLIC_WEBHOOK_URL=http://<our IP>:3000/webhooks/stats`), allow port 3000 in the firewall and exchange a new API key
+and webhook secret with the partner.
+
+On start our log shows `[webhook] subscribed at the partner`. After a game: `[outbox] m_… delivered`, the players get
+their new ELO and a rank change or a new leader appears as a notification in the game.
 
 Useful while testing:
 

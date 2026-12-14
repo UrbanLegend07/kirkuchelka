@@ -1,6 +1,3 @@
-/**
- * Tests for validation of messages coming from the browser.
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

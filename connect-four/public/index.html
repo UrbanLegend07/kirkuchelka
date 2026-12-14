@@ -1,119 +1,144 @@
 <!DOCTYPE html>
-<html lang="cs">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Čtyři v řadě online</title>
+  <title>Connect Four Online</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="/fonts/noto-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <!-- Shown whenever the WebSocket is not connected. -->
-  <div id="connection-banner" class="connection-banner" hidden></div>
-
-  <!-- Short messages (errors, info) appear here for a few seconds. -->
+  <div id="connection-banner" class="connection-banner" role="status" hidden></div>
   <div id="toast-area" class="toast-area" aria-live="polite"></div>
 
-  <main class="app">
-    <header class="app-header">
-      <h1 class="logo"><span class="logo-dot red"></span><span class="logo-dot yellow"></span>Čtyři v řadě</h1>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+        Connect Four
+      </span>
       <div id="player-badge" class="player-badge" hidden>
-        <span id="player-badge-name"></span>
-        <span id="player-badge-rating" class="rating-chip"></span>
-        <button id="logout-button" type="button" class="link-button">Odhlásit</button>
+        <span id="player-badge-name" class="player-badge-name"></span>
+        <span id="player-badge-rating" class="rating-chip num"></span>
+        <button id="logout-button" type="button" class="text-button">Sign out</button>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <!-- Screen: connecting to a saved session -->
-    <section id="screen-connecting" class="screen card" hidden>
-      <div class="spinner"></div>
-      <p>Připojování k serveru…</p>
-    </section>
-
-    <!-- Screen: login -->
-    <section id="screen-login" class="screen card" hidden>
-      <h2>Zadej své jméno</h2>
-      <form id="login-form" class="login-form" novalidate>
-        <input id="login-name-input" name="name" type="text" autocomplete="nickname"
-               placeholder="např. lukas" maxlength="20" required>
-        <button type="submit" class="primary-button">Hrát</button>
-      </form>
-      <p class="hint">3–20 znaků: písmena bez diakritiky, číslice, _ a -</p>
-      <p id="login-error" class="form-error" hidden></p>
-    </section>
-
-    <!-- Screen: lobby -->
-    <section id="screen-lobby" class="screen card" hidden>
-      <h2>Ahoj, <span id="lobby-name"></span>!</h2>
-      <p class="big-rating"><span id="lobby-rating"></span> <small>ELO</small></p>
-      <p id="lobby-rating-note" class="hint" hidden></p>
-      <button id="find-opponent-button" type="button" class="primary-button">Najít soupeře</button>
-    </section>
-
-    <!-- Screen: waiting in the matchmaking queue -->
-    <section id="screen-queue" class="screen card" hidden>
-      <div class="spinner"></div>
-      <h2>Hledám soupeře…</h2>
-      <p class="queue-time"><span id="queue-waiting-seconds">0</span> s</p>
-
-      <div class="rating-range" aria-label="Rozmezí hledání soupeře">
-        <div class="rating-range-track">
-          <div id="rating-range-window" class="rating-range-window"></div>
-          <div id="rating-range-you" class="rating-range-you"></div>
-        </div>
-        <div class="rating-range-labels">
-          <span id="rating-range-min"></span>
-          <span>hledám soupeře v rozmezí</span>
-          <span id="rating-range-max"></span>
-        </div>
-      </div>
-
-      <p class="hint">Hráčů ve frontě: <span id="queue-player-count">–</span></p>
-      <button id="leave-queue-button" type="button" class="secondary-button">Zrušit</button>
-    </section>
-
-    <!-- Screen: the game itself (the game over panel appears under the board) -->
-    <section id="screen-game" class="screen" hidden>
-      <div class="players-bar">
-        <div id="you-card" class="player-card">
-          <span id="you-disc" class="mini-disc"></span>
-          <div>
-            <div class="player-card-name">Ty</div>
-            <div id="you-rating" class="player-card-rating"></div>
-          </div>
-        </div>
-        <div id="turn-indicator" class="turn-indicator"></div>
-        <div id="opponent-card" class="player-card opponent">
-          <div>
-            <div id="opponent-name" class="player-card-name"></div>
-            <div id="opponent-rating" class="player-card-rating"></div>
-            <div id="opponent-offline" class="offline-badge" hidden>odpojen – čeká se na návrat</div>
-          </div>
-          <span id="opponent-disc" class="mini-disc"></span>
-        </div>
-      </div>
-
-      <div class="turn-timer" aria-hidden="true">
-        <div id="turn-timer-fill" class="turn-timer-fill"></div>
-      </div>
-      <p id="turn-timer-text" class="turn-timer-text"></p>
-
-      <div class="board-wrapper">
+  <main class="layout">
+    <section class="board-area" aria-label="Game board">
+      <div class="board-frame">
         <div id="board" class="board"></div>
+        <div class="files" aria-hidden="true">
+          <span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span>
+        </div>
+      </div>
+    </section>
 
-        <div id="game-over-overlay" class="game-over-overlay" hidden>
-          <div class="game-over-card">
-            <h2 id="game-over-title"></h2>
-            <p id="game-over-reason"></p>
-            <div class="game-over-actions">
-              <button id="play-again-button" type="button" class="primary-button">Hrát znovu</button>
-              <button id="back-to-lobby-button" type="button" class="secondary-button">Do lobby</button>
+    <aside class="panel">
+      <section id="screen-connecting" class="panel-screen" hidden>
+        <div class="panel-body center">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted">Connecting to the server…</p>
+        </div>
+      </section>
+
+      <section id="screen-login" class="panel-screen" hidden>
+        <div class="panel-body">
+          <h1 class="panel-title">Play Connect Four online</h1>
+          <p class="muted">Pick a name and get matched with an opponent of a similar rating.</p>
+          <form id="login-form" class="login-form" novalidate>
+            <label for="login-name-input" class="field-label">Player name</label>
+            <input id="login-name-input" name="name" type="text" autocomplete="nickname"
+                   placeholder="e.g. lukas" maxlength="20" required aria-describedby="login-hint login-error">
+            <p id="login-hint" class="field-hint">3–20 characters: a–z, 0–9, _ and -</p>
+            <p id="login-error" class="field-error" hidden></p>
+            <button type="submit" class="primary-button wide">Play</button>
+          </form>
+        </div>
+        <dl class="facts">
+          <div><dt>Matchmaking</dt><dd>By ELO rating</dd></div>
+          <div><dt>Time per move</dt><dd>30 seconds</dd></div>
+          <div><dt>Ratings</dt><dd>Connect Four Stats API</dd></div>
+        </dl>
+      </section>
+
+      <section id="screen-lobby" class="panel-screen" hidden>
+        <div class="panel-body">
+          <h1 id="lobby-name" class="panel-title"></h1>
+          <p class="rating-line"><span id="lobby-rating" class="rating-big num"></span><span class="muted">ELO</span></p>
+          <p id="lobby-rating-note" class="note" hidden></p>
+          <button id="find-opponent-button" type="button" class="primary-button wide">Find opponent</button>
+        </div>
+        <dl class="facts">
+          <div><dt>Search range</dt><dd>±100 ELO at start</dd></div>
+          <div><dt>Grows by</dt><dd>20 ELO per second</dd></div>
+          <div><dt>Widest range</dt><dd>±400 ELO</dd></div>
+        </dl>
+      </section>
+
+      <section id="screen-queue" class="panel-screen" hidden>
+        <div class="panel-body">
+          <h1 class="panel-title">Finding an opponent</h1>
+          <p class="queue-time num"><span id="queue-waiting-seconds">0</span><span class="unit">s</span></p>
+          <div class="rating-range" role="img" aria-label="Accepted rating range">
+            <div class="rating-range-track">
+              <div id="rating-range-window" class="rating-range-window"></div>
+              <div id="rating-range-you" class="rating-range-you"></div>
+            </div>
+            <div class="rating-range-labels num">
+              <span id="rating-range-min"></span>
+              <span>accepted ratings</span>
+              <span id="rating-range-max"></span>
             </div>
           </div>
+          <p class="muted">Players in queue: <span id="queue-player-count" class="num">–</span></p>
+          <button id="leave-queue-button" type="button" class="secondary-button wide">Cancel</button>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section id="screen-game" class="panel-screen game-panel" hidden>
+        <div id="opponent-card" class="seat">
+          <span id="opponent-disc" class="mini-disc"></span>
+          <div class="seat-info">
+            <div id="opponent-name" class="seat-name"></div>
+            <div class="seat-meta">
+              <span id="opponent-rating" class="num"></span>
+              <span id="opponent-offline" class="offline" hidden>Disconnected</span>
+            </div>
+          </div>
+          <div id="opponent-clock" class="clock num">0:30</div>
+        </div>
+
+        <div class="game-middle">
+          <div id="game-result" class="result" hidden>
+            <h2 id="game-over-title" class="result-title"></h2>
+            <p id="game-over-reason" class="muted"></p>
+            <p id="result-rating" class="result-rating num" hidden></p>
+            <div class="result-actions">
+              <button id="play-again-button" type="button" class="primary-button">Play again</button>
+              <button id="back-to-lobby-button" type="button" class="secondary-button">Lobby</button>
+            </div>
+          </div>
+          <div class="moves-head">
+            <span>Moves</span>
+            <span id="turn-indicator" class="turn-indicator"></span>
+          </div>
+          <ol id="move-list" class="move-list"></ol>
+        </div>
+
+        <div id="you-card" class="seat">
+          <span id="you-disc" class="mini-disc"></span>
+          <div class="seat-info">
+            <div id="you-name" class="seat-name"></div>
+            <div class="seat-meta"><span id="you-rating" class="num"></span></div>
+          </div>
+          <div id="you-clock" class="clock num">0:30</div>
+        </div>
+      </section>
+    </aside>
   </main>
 </body>
 </html>

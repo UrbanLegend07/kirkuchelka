@@ -1,7 +1,3 @@
-/**
- * Tests for the Connect Four game logic.
- * Run with: npm test
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -25,7 +21,6 @@ function createTestGame() {
   return createGame({ firstPlayerId: RED_PLAYER, secondPlayerId: YELLOW_PLAYER });
 }
 
-/** Plays the given columns in order, players take turns automatically. Fails the test on an invalid move. */
 function playColumns(state, columns) {
   let currentState = state;
   for (const column of columns) {
@@ -102,7 +97,6 @@ test('a full column is rejected and no longer available', () => {
 });
 
 test('horizontal four in a row wins', () => {
-  // Red: 0,1,2,3 on the bottom row. Yellow plays on top of them.
   const state = playColumns(createTestGame(), [0, 0, 1, 1, 2, 2, 3]);
   assert.equal(state.status, GameStatus.FINISHED);
   assert.equal(state.outcome.winnerId, RED_PLAYER);
@@ -122,7 +116,6 @@ test('vertical four in a row wins', () => {
 });
 
 test('diagonal going up to the right wins', () => {
-  // Builds a staircase so that red gets (5,0), (4,1), (3,2), (2,3).
   const state = playColumns(createTestGame(), [0, 1, 1, 2, 2, 3, 2, 3, 3, 6, 3]);
   assert.equal(state.outcome.winnerId, RED_PLAYER);
   assert.deepEqual(
@@ -137,14 +130,12 @@ test('diagonal going up to the right wins', () => {
 });
 
 test('diagonal going down to the right wins', () => {
-  // Mirror image of the previous test: red gets (2,3), (3,4), (4,5), (5,6).
   const state = playColumns(createTestGame(), [6, 5, 5, 4, 4, 3, 4, 3, 3, 0, 3]);
   assert.equal(state.outcome.winnerId, RED_PLAYER);
   assert.equal(state.outcome.winningCells.length, 4);
 });
 
 test('the disc that completes the line in the middle also wins', () => {
-  // Red: 0, 1, 3 on the bottom row, then 2 fills the gap.
   const state = playColumns(createTestGame(), [0, 0, 1, 1, 3, 3, 2]);
   assert.equal(state.outcome.winnerId, RED_PLAYER);
 });
@@ -157,7 +148,6 @@ test('yellow can win too', () => {
 });
 
 test('a full board without a line is a draw', () => {
-  // Column pattern that fills the board without four in a row for anyone.
   const columnOrder = [];
   for (const columnPair of [[0, 1], [2, 3], [4, 5]]) {
     for (let repeat = 0; repeat < 3; repeat++) columnOrder.push(columnPair[0], columnPair[1]);

@@ -1,25 +1,9 @@
-/**
- * Outbox for match results (POST /matches).
- *
- * A finished match is first SAVED here and only then sent. When the partner is down,
- * the result stays in the outbox (also in a file, so a restart does not lose it)
- * and is retried with growing delays. The partner recognises duplicates by matchId,
- * so sending the same result twice is safe.
- *
- *   PENDING ──send ok──────────────▶ delivered (removed)
- *      │  └─partner down──▶ retry later (5 s, 15 s, 30 s, 1 min, 2 min, 5 min, 5 min, …)
- *      └────4xx answer───▶ rejected (kept in a short list for debugging, never retried)
- */
 import { PartnerRejectedError } from './statsApiClient.js';
 
 export const DEFAULT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 const MAX_REJECTED_ENTRIES = 50;
 
 export class MatchResultOutbox {
-  /**
-   * @param {object} options
-   * @param {(matchResult: object, answer: { duplicate: boolean, ratings: object|null }) => void} options.onDelivered
-   */
   constructor({ statsClient, store, onDelivered = () => {}, retryDelaysMs = DEFAULT_RETRY_DELAYS_MS, now = Date.now, logger = console }) {
     this.statsClient = statsClient;
     this.store = store;
@@ -52,7 +36,6 @@ export class MatchResultOutbox {
     clearInterval(this.intervalId);
   }
 
-  /** Saves the result and tries to send it right away. */
   async add(matchResult) {
     const alreadyPending = this.pendingEntries.some((entry) => entry.matchResult.matchId === matchResult.matchId);
     if (!alreadyPending) {
@@ -68,14 +51,11 @@ export class MatchResultOutbox {
     await this.deliverDueEntries();
   }
 
-  /** Sends every entry whose time has come. Only one delivery round runs at a time. */
   async deliverDueEntries() {
     if (this.isDelivering) {
-      this.isDeliveryRequested = true; // run once more when the current round ends
+      this.isDeliveryRequested = true;
       return;
     }
-    // The client is not calling the partner right now (circuit breaker), so a try would only
-    // waste an attempt and make the next delay longer. Wait for the next round instead.
     if (this.statsClient.isInCooldown?.()) {
       return;
     }
@@ -87,7 +67,7 @@ export class MatchResultOutbox {
         for (const entry of dueEntries) {
           const isPartnerAvailable = await this.deliver(entry);
           if (!isPartnerAvailable) {
-            this.isDeliveryRequested = false; // the other entries would fail too
+            this.isDeliveryRequested = false;
             break;
           }
         }
@@ -98,7 +78,6 @@ export class MatchResultOutbox {
     }
   }
 
-  /** @returns {Promise<boolean>} false when the partner is unavailable */
   async deliver(entry) {
     const matchId = entry.matchResult.matchId;
     entry.attempts += 1;

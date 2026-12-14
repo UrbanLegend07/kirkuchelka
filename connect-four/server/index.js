@@ -1,7 +1,3 @@
-/**
- * Entry point: `npm start`
- * Configuration comes from environment variables / .env (see .env.example).
- */
 import { loadConfig } from './config.js';
 import { createGameServer } from './app.js';
 

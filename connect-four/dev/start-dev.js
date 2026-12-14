@@ -1,10 +1,3 @@
-/**
- * `npm run dev` — starts everything needed for local development in one process:
- *   - the mock partner stats API on http://localhost:4000
- *   - our game server on http://localhost:3000 (bot enabled, so you can play alone)
- *
- * Works the same on Windows, macOS and Linux.
- */
 import { loadConfig } from '../server/config.js';
 import { createGameServer } from '../server/app.js';
 import { createMockStatsApi } from './mock-stats-api.js';

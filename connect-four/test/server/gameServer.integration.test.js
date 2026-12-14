@@ -1,7 +1,3 @@
-/**
- * Integration tests: a real game server + the mock partner stats API on random ports,
- * real WebSocket clients. Timings are shortened so the tests run fast.
- */
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -56,7 +52,6 @@ async function newClient() {
   return client;
 }
 
-/** Two logged-in players in a running match. Returns them as `starter` (RED) and `second`. */
 async function startMatch(nameA, nameB) {
   const clientA = await newClient();
   const clientB = await newClient();
@@ -73,7 +68,6 @@ async function startMatch(nameA, nameB) {
     : { starter: clientB, second: clientA, secondName: nameA, matchId: matchA.matchId };
 }
 
-/** Starter plays column 0, the other player column 1; starter wins after 7 moves. */
 async function playStarterWin({ starter, second, matchId }) {
   for (let turn = 0; turn < 3; turn++) {
     starter.send('game.move', { matchId, column: 0 });
@@ -124,7 +118,6 @@ test('invalid moves and protocol errors get an error message, connection stays o
 });
 
 test('partner down: login still works (DEFAULT/CACHE rating) and the result waits in the outbox', async () => {
-  // erin gets a partner rating first, so it is cached
   mockStatsApi.setRating('erin', 1111);
   const erinFirst = await newClient();
   assert.equal((await login(erinFirst, 'erin')).ratingSource, 'PARTNER');
@@ -141,7 +134,6 @@ test('partner down: login still works (DEFAULT/CACHE rating) and the result wait
   await waitUntil(() => gameServer.outbox.getStatus().pending === 1);
   assert.ok(!mockStatsApi.getRecordedMatchIds().includes(match.matchId));
 
-  // partner is back: the outbox delivers the result
   mockStatsApi.setOutage(false);
   gameServer.outbox.pendingEntries.forEach((entry) => { entry.nextAttemptAt = 0; });
   await gameServer.outbox.deliverDueEntries();
@@ -152,10 +144,9 @@ test('partner down: login still works (DEFAULT/CACHE rating) and the result wait
 
 test('disconnect: the opponent is told, reconnect continues the game, staying away loses it', async () => {
   const match = await startMatch('gina', 'hugo');
-  match.second.send('auth', { name: 'someone' }); // second auth on the same connection
+  match.second.send('auth', { name: 'someone' });
   assert.equal((await match.second.next('error')).code, 'ALREADY_AUTHENTICATED');
 
-  // reconnect within the grace period
   const { reconnectToken } = gameServer.registry.get(match.secondName);
   await match.second.close();
   await match.starter.next('game.state', (state) => state.opponentConnected === false);
@@ -167,7 +158,6 @@ test('disconnect: the opponent is told, reconnect continues the game, staying aw
   await returned.next('game.state');
   await match.starter.next('game.state', (state) => state.opponentConnected === true);
 
-  // now leave for good: the grace period (300 ms in tests) runs out
   await returned.close();
   const over = await match.starter.next('game.over');
   assert.equal(over.result, 'WIN');
@@ -212,8 +202,6 @@ test('GET /api/status reports players, matches, partner and outbox', async () =>
   assert.ok(['UP', 'UNSTABLE', 'DOWN'].includes(status.partner.state));
   assert.equal((await fetch(`http://localhost:${port}/api/nothing`)).status, 404);
 });
-
-// ---------------------------------------------------------------------------
 
 function postWebhook(event, { secret = WEBHOOK_SECRET } = {}) {
   const rawBody = JSON.stringify(event);
